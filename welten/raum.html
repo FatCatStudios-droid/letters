@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500&display=swap" rel="stylesheet">
 <style>
-/* layout: a dark room in three lanes — stimme, musik, tanz. only shapes, no labels.
+/* layout: a dark room; the words stimme, musik, tanz stand at the side, the shapes lie freely in the room.
    tanz plays films in the background, each in its own place, one dissolving into the next. */
 :root { --ink: #0b0b0b; --paper: #efebe6; --gold: #c8a564;
   /* gold with a soft sheen: a narrow range of warm tones drifting very slowly, like light moving over leaf gold */
@@ -46,7 +46,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .title p { margin-top: 14px; color: var(--mute); }
 .title p b { font-weight: 400; color: var(--paper); }
 
-/* the three lanes: a word, a line, then the shapes underneath */
+/* the three lanes: a line and a word at the side; the shapes no longer keep to them */
 .lane { position: absolute; left: 0; right: 0; height: 1px; background: rgba(239,235,230,.16); z-index: 3; }
 .lane span { position: absolute; right: var(--pad); top: 8px; z-index: 3; background: var(--ink); padding: 0 6px; margin-right: -6px; font-size: clamp(17px, 1.7vw, 24px); letter-spacing: -.01em; color: var(--mute); }
 
@@ -95,7 +95,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   <button class="stopall" type="button" hidden>alles stoppen</button>
 </div>
 
-<script src="bridge.js?v=20261129f"></script>
+<script src="bridge.js?v=20261201a"></script>
 <script>
 (() => {
   const wide = innerWidth >= 700;
@@ -115,16 +115,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     { src: "fall",   kind: "dance", name: "tanz drei", at: wide ? [36, 4, 58, 72]   : [0, 8, 100, 56] },
   ];
   const LANES = [["stimme", "voice"], ["musik", "music"], ["tanz", "dance"]];
-  // scatter three shapes inside one lane: x anywhere between 8 % and 92 %, never closer than ~70 px
-  const scatter = () => {
-    const W = room.clientWidth, gap = Math.max(SMAX * .8 + 20, W * .13) / W * 100;
-    for (let tries = 0; tries < 200; tries++) {
-      const m = Math.max(8, (SMAX / 2 + 18) / W * 100);   // the biggest shape never touches the edge
-      const xs = [0, 1, 2].map(() => m + Math.random() * (100 - 2 * m)).sort((a, b) => a - b);
-      if (xs[1] - xs[0] >= gap && xs[2] - xs[1] >= gap) return xs.sort(() => Math.random() - .5);
-    }
-    return [18, 50, 82];
-  };
+  // the shapes lie freely in the room, independent of the lanes; one seed per visit, so a resize keeps the picture
+  const SEED = Math.random() * 2 ** 32 >>> 0;
+  const rng = seed => () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
   const room = document.getElementById("room");
   const stopall = room.querySelector(".stopall");
@@ -149,18 +142,36 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
       c.el.style.padding = Math.max(4, (44 - c.s) / 2) + "px";
     });
     lanes.forEach((l, i) => l.style.top = (start + i * band) + "px");
-    // keep every shape clear of its own label (just under the line) and of the next line below
-    CUES.forEach(c => {
-      if (!c.el) return;
-      // a big shape running off the right edge stays below the lane's word there
-      const r = c.s / 2 + 8, lo = Math.max(Math.min(62, band * .42), r + (c.bleed === "right" ? 40 : 14)), hi = Math.max(lo, band - r - 4);
-      // a giant taller than its lane sits in the middle of it and simply reaches across the lines
-      if (c.s + 40 > band) {
-        // …but never up into the title: the giant of the first lane starts at the first line
-        const y = c.lane === 0 ? Math.max(band * .55, c.s / 2 - 6) : band * .55;
-        c.el.style.top = (start + c.lane * band + y) + "px"; return;
+    // free placement over the whole room under the title: biggest first, never on top of each other,
+    // never over the words at the side; the giants run off the left or right edge
+    const W = room.clientWidth, top = start + 6, bottom = room.clientHeight - 52;
+    const rb = room.getBoundingClientRect();
+    const words = lanes.map(l => { const r = l.firstChild.getBoundingClientRect(); return [r.left - rb.left - 10, r.top - rb.top - 8, r.right - rb.left + 10, r.bottom - rb.top + 8]; });
+    const hitsWord = (x, y, r) => words.some(([a, b, c, d]) => x + r > a && x - r < c && y + r > b && y - r < d);
+    const R = rng(SEED), placed = [];
+    const order = CUES.filter(c => c.el).sort((a, b) => (b.bleed ? 1e4 : b.s) - (a.bleed ? 1e4 : a.s));
+    order.forEach(c => {
+      const r = c.s / 2;
+      let best = null, bestD = -Infinity;
+      for (let t = 0; t < 400; t++) {
+        const slack = t / 400;                               // the longer it searches, the closer shapes may come
+        let x, y;
+        if (c.bleed) {
+          x = c.bleed === "left" ? c.s * (c.f - .5) : W - c.s * (c.f - .5);
+          const y0 = Math.min(bottom, top + Math.max(r - 6, 0)), y1 = Math.max(y0, bottom - r * .85);
+          y = y0 + R() * (y1 - y0);
+        } else {
+          const m = r + 14, y0 = top + r + 8, y1 = Math.max(y0, bottom - r);
+          x = m + R() * Math.max(0, W - 2 * m); y = y0 + R() * (y1 - y0);
+        }
+        let d = Infinity;
+        placed.forEach(o => d = Math.min(d, Math.hypot(x - o.x, y - o.y) - r - o.r));
+        if (hitsWord(x, y, r + 4)) d = Math.min(d, -1);
+        if (d >= 26 * (1 - slack)) { best = [x, y]; break; }
+        if (d > bestD) { bestD = d; best = [x, y]; }
       }
-      c.el.style.top = (start + c.lane * band + Math.min(hi, Math.max(lo, band * c.dy))) + "px";
+      placed.push({ x: best[0], y: best[1], r });
+      c.el.style.left = best[0] + "px"; c.el.style.top = best[1] + "px";
     });
   };
 
@@ -250,7 +261,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     SMIN + (SMAX - SMIN) * (.38 + Math.random() * .2),
     SMAX - Math.random() * 10,
   ].map(Math.round).sort(() => Math.random() - .5));
-  const XS = LANES.map(scatter);
   // the big shape of some lanes grows and runs off the edge, so only a half, a third or two thirds of it show.
   // on a laptop the giants are bigger still and may reach across the lines
   const BLEED = LANES.map(() => null);
@@ -268,19 +278,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
       const big = Math.round(wideScreen ? 190 + Math.random() * 90 : 124 + Math.random() * 44);   // laptop 190–280 px, phone 124–168 px
       const f = 1 / 3 + Math.random() / 3;                            // visible part: 1/3 … 2/3
       const side = Math.random() < .5 ? "left" : "right";
-      const cx = side === "left" ? big * (f - .5) : W - big * (f - .5);
-      const [a, b] = side === "left" ? [big * f, W] : [0, W - big * f];
-      const others = [0, 1, 2].filter(i => i !== k);
-      let xs = null;
-      for (let tries = 0; tries < 200 && !xs; tries++) {
-        const p = others.map(i => a + sz[i] / 2 + 16 + Math.random() * Math.max(0, (b - a) - sz[i] - 32));
-        if (Math.abs(p[0] - p[1]) >= (sz[others[0]] + sz[others[1]]) / 2 + 28) xs = p;
-      }
-      xs ||= [a + (b - a) * .3, a + (b - a) * .75];
       sz[k] = big;
-      XS[lane][k] = cx / W * 100;
-      others.forEach((i, j) => XS[lane][i] = xs[j] / W * 100);
-      BLEED[lane] = { k, side };
+      BLEED[lane] = { k, side, f };
     });
   }
   CUES.forEach(c => {
@@ -288,11 +287,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     const i = CUES.filter(x => x.kind === c.kind).indexOf(c);
     const b = document.createElement("button");
     b.className = `cue ${c.kind}`;
-    b.style.left = XS[lane][i] + "%"; c.lane = lane;
-    c.dy = .3 + Math.random() * .5;            // a little higher or lower inside the lane
     // its own size: big enough to tap on a phone (≥ 40 px + padding), up to almost twice that
     c.size = SIZES[lane][i];
     c.bleed = BLEED[lane] && BLEED[lane].k === i ? BLEED[lane].side : null;
+    if (c.bleed) c.f = BLEED[lane].f;
     if (c.bleed) b.classList.add("giant");
     b.style.setProperty("--s", c.size + "px");
     // small shapes get a wider invisible rim, so they are still easy to tap (≥ 48 px)
@@ -306,7 +304,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     room.appendChild(b); c.el = b;
     if (c.kind === "dance") {
       const v = document.createElement("video");
-      v.className = "film"; v.src = `../video/${c.src}.mp4?v=20261129f`; v.muted = true; v.loop = true; v.playsInline = true; v.preload = "auto";
+      v.className = "film"; v.src = `../video/${c.src}.mp4?v=20261201a`; v.muted = true; v.loop = true; v.playsInline = true; v.preload = "auto";
       const [x, y, w, h] = c.at;
       Object.assign(v.style, { left: x + "%", top: y + "%", width: w + "%", height: h + "%" });
       room.insertBefore(v, room.querySelector(".title"));
