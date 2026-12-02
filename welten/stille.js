@@ -253,7 +253,7 @@
     // a letter that is still being read is never cut off: the next one waits until it has finished or left the screen
     if (due && speaking?.el !== due && (!speaking || speaking.el === opening || (now - speaking.t0) / 1000 > speaking.at.at(-1)[1]) && due.querySelector(".s:not(.on)") && idle() > .3)
       speak(letters.indexOf(due) + 1, due, [...due.querySelectorAll(".s")]);
-    // pictures between the letters simply appear when you pause
+    // pictures and the film between the letters are always visible (class "on" in the html); this only catches anything left
     if (still) {
       blockClock += dt;
       if (blockClock > 1) {
