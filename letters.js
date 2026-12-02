@@ -231,9 +231,9 @@
 
   /* ---------- stille: a piano loop for each letter ----------
      piano-1 … 7 (letters 2, 4 and 6 run backwards, cut beforehand). it starts with the letter's voice and keeps
-     looping under it; when the next letter begins, the old loop sounds on and fades out over 5 s while the new one
+     looping under it, fading in softly over 2.5 s; when the next letter begins, the old loop sounds on and fades out over 5 s while the new one
      starts. leaving stille fades it out the same way. it plays in the heartbeat's context, like the voice. */
-  const PIANO_LEVEL = .8, PIANO_OUT = 5, PIANO_IN = .6;
+  const PIANO_LEVEL = .8, PIANO_OUT = 5, PIANO_IN = 2.5;   // each letter's piano fades in softly over 2.5 s
   const pianoBufs = {};
   let piano = null;
   const stopPiano = (out = PIANO_OUT) => {
@@ -250,13 +250,15 @@
     const h = heartCtx(); h.c.resume();
     const me = { n }; piano = me;
     let buf;
-    try { buf = await (pianoBufs[n] ||= fetch(`audio/piano-${n}.m4a?v=20261201a`).then(r => r.arrayBuffer()).then(b => h.c.decodeAudioData(b))); }
+    try { buf = await (pianoBufs[n] ||= fetch(`audio/piano-${n}.m4a?v=20261201b`).then(r => r.arrayBuffer()).then(b => h.c.decodeAudioData(b))); }
     catch { if (piano === me) piano = null; return; }
     if (piano !== me) return;
     const src = h.c.createBufferSource(); src.buffer = buf; src.loop = true;
     const g = h.c.createGain(); g.gain.value = 0; src.connect(g); g.connect(h.c.destination);
     const now = h.c.currentTime;
-    g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(PIANO_LEVEL, now + PIANO_IN);
+    // soft fade-in over PIANO_IN s: smoothstep curve (slow start, gentle arrival), built from short linear steps
+    g.gain.setValueAtTime(0, now);
+    for (let i = 1; i <= 12; i++) { const x = i / 12; g.gain.linearRampToValueAtTime(PIANO_LEVEL * x * x * (3 - 2 * x), now + PIANO_IN * x); }
     src.start(now); me.src = src; me.g = g;
   };
 
@@ -418,7 +420,7 @@
     current = w; parked = false; here = w.id; worldMix = w.mix; duck = false; level = 1;
     retire();
     frame.style.transition = "none"; frame.style.opacity = 0;
-    frame.src = `welten/${w.file}.html?v=20261201a`;
+    frame.src = `welten/${w.file}.html?v=20261201b`;
     tabs.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.id === w.id));
     document.title = w.id === "home" ? "letters — eine ahnung von dir" : `letters — ${w.name}`;
     spark("kratzen");
